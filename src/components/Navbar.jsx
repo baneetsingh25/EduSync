@@ -37,7 +37,7 @@ export default function Navbar({ activeClassId, setActiveClassId }) {
             className="font-headline-md text-headline-md font-bold text-primary cursor-pointer select-none"
             onClick={() => navigate('/')}
           >
-            AssignmentTracker
+            Edu-Sync
           </span>
 
           {/* Database Connectivity Badge */}
