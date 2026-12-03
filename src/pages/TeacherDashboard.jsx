@@ -210,10 +210,26 @@ export default function TeacherDashboard({ activeClassId }) {
 
                       {/* File */}
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <a href="#" onClick={(e) => e.preventDefault()} className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline">
-                          <span className="material-symbols-outlined text-sm">picture_as_pdf</span>
-                          {sub.file_name}
-                        </a>
+                        {sub.file_url ? (
+                          <a
+                            href={sub.file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline"
+                            title="Open or download submitted file"
+                          >
+                            <span className="material-symbols-outlined text-sm">open_in_new</span>
+                            {sub.file_name}
+                          </a>
+                        ) : (
+                          <span
+                            className="inline-flex items-center gap-1.5 text-xs font-bold text-on-surface-variant"
+                            title="Sample demo submission (no cloud file attached)"
+                          >
+                            <span className="material-symbols-outlined text-sm">picture_as_pdf</span>
+                            {sub.file_name}
+                          </span>
+                        )}
                       </td>
 
                       {/* Time */}

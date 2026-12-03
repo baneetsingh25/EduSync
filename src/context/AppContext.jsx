@@ -176,10 +176,40 @@ export const AppProvider = ({ children }) => {
         loadLocalData();
       }
       
-      // Load current user from session if available
-      const savedUser = localStorage.getItem('edusync_user');
-      if (savedUser) {
-        setCurrentUser(JSON.parse(savedUser));
+      // Load active Supabase Auth session first, then fall back to localStorage demo session
+      let hydratedUser = null;
+      if (isSupabaseConfigured) {
+        try {
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session?.user) {
+            const { data: profile } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', session.user.id)
+              .single();
+
+            hydratedUser = profile || {
+              id: session.user.id,
+              email: session.user.email,
+              role: session.user.user_metadata?.role || 'student',
+              full_name: session.user.user_metadata?.full_name || session.user.email.split('@')[0]
+            };
+          }
+        } catch (err) {
+          console.warn('Session check failed:', err.message);
+        }
+      }
+
+      if (!hydratedUser) {
+        const savedUser = localStorage.getItem('edusync_user');
+        if (savedUser) {
+          hydratedUser = JSON.parse(savedUser);
+        }
+      }
+
+      if (hydratedUser) {
+        setCurrentUser(hydratedUser);
+        localStorage.setItem('edusync_user', JSON.stringify(hydratedUser));
       }
       setLoading(false);
     };
@@ -213,8 +243,103 @@ export const AppProvider = ({ children }) => {
     initDatabase();
   }, []);
 
-  // Authentication: User Login Simulation
-  const login = async (email, requestedRole = 'student') => {
+  // Real Supabase Authentication: Sign Up
+  const signUp = async (email, password, fullName, role = 'student') => {
+    setLoading(true);
+    try {
+      if (isSupabase) {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { full_name: fullName, role }
+          }
+        });
+        if (error) throw error;
+
+        const profileObj = {
+          id: data.user?.id || crypto.randomUUID(),
+          email,
+          role,
+          full_name: fullName
+        };
+
+        if (data.user) {
+          await supabase.from('profiles').upsert(profileObj, { onConflict: 'id' });
+        }
+
+        if (!data.session) {
+          return { needsConfirmation: true, email };
+        }
+
+        setCurrentUser(profileObj);
+        localStorage.setItem('edusync_user', JSON.stringify(profileObj));
+        return { user: profileObj };
+      }
+
+      // Local fallback mode registration
+      const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
+      if (localUsers.some(u => u.email === email)) {
+        throw new Error('An account with this email already exists.');
+      }
+      const newUser = { id: `user-${Date.now()}`, email, password, role, full_name: fullName };
+      localStorage.setItem('edusync_local_users', JSON.stringify([...localUsers, newUser]));
+      const publicUser = { id: newUser.id, email, role, full_name: fullName };
+      setCurrentUser(publicUser);
+      localStorage.setItem('edusync_user', JSON.stringify(publicUser));
+      return { user: publicUser };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Real Supabase Authentication: Sign In with Email & Password
+  const signIn = async (email, password) => {
+    setLoading(true);
+    try {
+      if (isSupabase) {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.user.id)
+          .single();
+
+        const resolvedUser = profile || {
+          id: data.user.id,
+          email: data.user.email,
+          role: data.user.user_metadata?.role || 'student',
+          full_name: data.user.user_metadata?.full_name || data.user.email.split('@')[0]
+        };
+
+        if (!profile) {
+          await supabase.from('profiles').upsert(resolvedUser, { onConflict: 'id' });
+        }
+
+        setCurrentUser(resolvedUser);
+        localStorage.setItem('edusync_user', JSON.stringify(resolvedUser));
+        return resolvedUser;
+      }
+
+      // Local fallback mode sign-in
+      const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
+      const matched = localUsers.find(u => u.email === email && u.password === password);
+      if (!matched) {
+        throw new Error('Invalid email or password.');
+      }
+      const publicUser = { id: matched.id, email: matched.email, role: matched.role, full_name: matched.full_name };
+      setCurrentUser(publicUser);
+      localStorage.setItem('edusync_user', JSON.stringify(publicUser));
+      return publicUser;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Demo Quick Login (for sandbox/recruiter testing without creating an account)
+  const demoLogin = async (email, requestedRole = 'student') => {
     setLoading(true);
     let user = null;
     
@@ -288,7 +413,14 @@ export const AppProvider = ({ children }) => {
   };
 
   // Authentication: Logout
-  const logout = () => {
+  const logout = async () => {
+    if (isSupabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch (err) {
+        console.warn('Supabase signOut error:', err.message);
+      }
+    }
     setCurrentUser(null);
     localStorage.removeItem('edusync_user');
   };
@@ -335,15 +467,43 @@ export const AppProvider = ({ children }) => {
     setAssignments(localAss);
   };
 
-  // Student Assignment Submission
-  const submitAssignment = async (assignmentId, fileName) => {
+  // Student Assignment Submission (with real Supabase Storage upload)
+  const submitAssignment = async (assignmentId, fileOrName) => {
     if (!currentUser) return;
     setLoading(true);
+    const isFileObj = typeof File !== 'undefined' && fileOrName instanceof File;
+    const fileName = isFileObj ? fileOrName.name : String(fileOrName);
+    let fileUrl = null;
+    let storageWarning = null;
+
+    if (isSupabase && isFileObj) {
+      try {
+        const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const filePath = `${currentUser.id}/${assignmentId}/${Date.now()}_${safeName}`;
+        const { error: uploadError } = await supabase.storage
+          .from('submissions')
+          .upload(filePath, fileOrName, { upsert: true });
+
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = supabase.storage
+          .from('submissions')
+          .getPublicUrl(filePath);
+        fileUrl = urlData?.publicUrl || null;
+      } catch (uploadErr) {
+        console.warn('Supabase Storage upload failed (bucket may not be created yet):', uploadErr.message);
+        storageWarning = uploadErr.message;
+      }
+    } else if (!isSupabase && isFileObj) {
+      fileUrl = URL.createObjectURL(fileOrName);
+    }
+
     const newSubObj = {
       assignment_id: assignmentId,
       student_id: currentUser.id,
       student_name: currentUser.full_name,
       file_name: fileName,
+      file_url: fileUrl,
       submitted_at: new Date().toISOString()
     };
 
@@ -367,6 +527,7 @@ export const AppProvider = ({ children }) => {
       fallbackSubmitAssignment(newSubObj);
     }
     setLoading(false);
+    return { fileUrl, storageWarning };
   };
 
   const fallbackSubmitAssignment = (newSub) => {
@@ -436,7 +597,10 @@ export const AppProvider = ({ children }) => {
       currentUser,
       loading,
       isSupabase,
-      login,
+      signIn,
+      signUp,
+      demoLogin,
+      login: demoLogin,
       logout,
       addAssignment,
       submitAssignment,

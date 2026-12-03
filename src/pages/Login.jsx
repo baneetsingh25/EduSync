@@ -5,13 +5,17 @@ import { AppContext } from '../context/AppContext';
 export default function Login() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { login, currentUser } = useContext(AppContext);
+  const { signIn, signUp, demoLogin } = useContext(AppContext);
 
+  const [authMode, setAuthMode] = useState('signin'); // 'signin' | 'signup'
+  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('student');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [animatingInputs, setAnimatingInputs] = useState(false);
 
   // Set initial role from query parameter
@@ -31,31 +35,51 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email) {
-      setErrorMsg('Please enter your email address.');
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    if (!email || !password) {
+      setErrorMsg('Please enter both your email and password.');
       return;
     }
-    setErrorMsg('');
+    if (authMode === 'signup') {
+      if (!fullName.trim()) {
+        setErrorMsg('Please enter your full name.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('Password must be at least 6 characters.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
     try {
-      const loggedUser = await login(email, role);
-      if (loggedUser.role === 'teacher') {
-        navigate('/teacher');
+      if (authMode === 'signup') {
+        const res = await signUp(email.trim(), password, fullName.trim(), role);
+        if (res?.needsConfirmation) {
+          setSuccessMsg(`Account created! Please check ${res.email} to confirm your email, then sign in.`);
+          setAuthMode('signin');
+          return;
+        }
+        navigate(res.user.role === 'teacher' ? '/teacher' : '/student');
       } else {
-        navigate('/student');
+        const loggedUser = await signIn(email.trim(), password);
+        navigate(loggedUser.role === 'teacher' ? '/teacher' : '/student');
       }
     } catch (err) {
-      setErrorMsg('Failed to log in. Please try again.');
+      setErrorMsg(err?.message || 'Authentication failed. Please check your credentials.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleQuickLogin = async (selectedEmail, selectedRole) => {
+    setErrorMsg('');
+    setSuccessMsg('');
     try {
-      const loggedUser = await login(selectedEmail, selectedRole);
-      if (loggedUser.role === 'teacher') {
-        navigate('/teacher');
-      } else {
-        navigate('/student');
-      }
+      const loggedUser = await demoLogin(selectedEmail, selectedRole);
+      navigate(loggedUser.role === 'teacher' ? '/teacher' : '/student');
     } catch (err) {
       setErrorMsg('Failed quick login.');
     }
@@ -77,8 +101,12 @@ export default function Login() {
             <div className="mb-4 inline-flex items-center justify-center w-14 h-14 rounded-full bg-primary-container text-white shadow-sm">
               <span className="material-symbols-outlined text-[28px]">assignment</span>
             </div>
-            <h1 className="font-headline text-headline-lg font-bold text-chocolate mb-1">AssignmentTracker</h1>
-            <p className="text-sm font-medium text-on-surface-variant">Welcome back! Please sign in to continue.</p>
+            <h1 className="font-headline text-headline-lg font-bold text-chocolate mb-1">Edu-Sync</h1>
+            <p className="text-sm font-medium text-on-surface-variant">
+              {authMode === 'signin'
+                ? 'Welcome back! Please sign in to continue.'
+                : 'Create your student or faculty account.'}
+            </p>
           </header>
 
           {errorMsg && (
@@ -88,33 +116,60 @@ export default function Login() {
             </div>
           )}
 
+          {successMsg && (
+            <div className="mb-4 p-3 bg-secondary-container text-on-secondary-container rounded-lg text-xs font-semibold flex items-center gap-2">
+              <span className="material-symbols-outlined text-sm">check_circle</span>
+              {successMsg}
+            </div>
+          )}
+
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Role Tab Selector */}
-            <div className="flex bg-surface-container p-1 rounded-lg border border-outline-variant/30">
-              <button
-                type="button"
-                onClick={() => setRole('student')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all ${
-                  role === 'student' 
-                    ? 'bg-white text-rust shadow-sm' 
-                    : 'text-on-surface-variant hover:text-chocolate'
-                }`}
-              >
-                Student Portal
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('teacher')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all ${
-                  role === 'teacher' 
-                    ? 'bg-white text-rust shadow-sm' 
-                    : 'text-on-surface-variant hover:text-chocolate'
-                }`}
-              >
-                Faculty Portal
-              </button>
-            </div>
+            {/* Role Tab Selector (shown during Sign Up) */}
+            {authMode === 'signup' && (
+              <>
+                <div className="flex bg-surface-container p-1 rounded-lg border border-outline-variant/30">
+                  <button
+                    type="button"
+                    onClick={() => setRole('student')}
+                    className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all ${
+                      role === 'student' 
+                        ? 'bg-white text-rust shadow-sm' 
+                        : 'text-on-surface-variant hover:text-chocolate'
+                    }`}
+                  >
+                    Student Portal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRole('teacher')}
+                    className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all ${
+                      role === 'teacher' 
+                        ? 'bg-white text-rust shadow-sm' 
+                        : 'text-on-surface-variant hover:text-chocolate'
+                    }`}
+                  >
+                    Faculty Portal
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-chocolate" htmlFor="fullName">Full Name</label>
+                  <div className="relative">
+                    <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">person</span>
+                    <input
+                      type="text"
+                      id="fullName"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Alex Mercer"
+                      required
+                      className="w-full pl-10 pr-4 py-2.5 bg-white border border-outline/35 rounded-lg text-sm text-on-surface placeholder:text-outline-variant/65 input-focus-ring transition-all"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Email field */}
             <div className={`space-y-1.5 transition-all duration-500 transform ${
@@ -168,9 +223,12 @@ export default function Login() {
             {/* Submit button */}
             <button
               type="submit"
-              className="w-full py-3.5 bg-rust hover:bg-[#b0671c] text-white text-xs font-bold rounded-lg shadow-sm active:scale-[0.98] transition-all flex items-center justify-center gap-2 group mt-6"
+              disabled={submitting}
+              className="w-full py-3.5 bg-rust hover:bg-[#b0671c] disabled:opacity-60 text-white text-xs font-bold rounded-lg shadow-sm active:scale-[0.98] transition-all flex items-center justify-center gap-2 group mt-6"
             >
-              Sign In
+              {submitting
+                ? (authMode === 'signin' ? 'Signing In...' : 'Creating Account...')
+                : (authMode === 'signin' ? 'Sign In' : 'Create Account')}
               <span className="material-symbols-outlined text-sm group-hover:translate-x-1 transition-transform">arrow_forward</span>
             </button>
           </form>
@@ -180,6 +238,7 @@ export default function Login() {
             <p className="text-[10px] font-bold uppercase tracking-wider text-outline text-center">Demo Quick Accounts</p>
             <div className="grid grid-cols-2 gap-3">
               <button 
+                type="button"
                 onClick={() => handleQuickLogin('alex@university.edu', 'student')}
                 className="flex items-center justify-center gap-1.5 p-2 bg-white border border-outline-variant/40 hover:bg-surface-container rounded-lg text-xs font-bold text-chocolate transition-colors"
               >
@@ -187,6 +246,7 @@ export default function Login() {
                 Alex (Student)
               </button>
               <button 
+                type="button"
                 onClick={() => handleQuickLogin('doe@university.edu', 'teacher')}
                 className="flex items-center justify-center gap-1.5 p-2 bg-white border border-outline-variant/40 hover:bg-surface-container rounded-lg text-xs font-bold text-chocolate transition-colors"
               >
@@ -197,7 +257,29 @@ export default function Login() {
           </div>
 
           <footer className="mt-8 text-center text-xs text-on-surface-variant/80">
-            <p>Don't have an account? <span className="text-rust font-bold hover:underline cursor-pointer">Contact administrator.</span></p>
+            {authMode === 'signin' ? (
+              <p>
+                Don't have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('signup'); setErrorMsg(''); setSuccessMsg(''); }}
+                  className="text-rust font-bold hover:underline cursor-pointer"
+                >
+                  Create one now.
+                </button>
+              </p>
+            ) : (
+              <p>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('signin'); setErrorMsg(''); setSuccessMsg(''); }}
+                  className="text-rust font-bold hover:underline cursor-pointer"
+                >
+                  Sign in here.
+                </button>
+              </p>
+            )}
           </footer>
 
         </div>

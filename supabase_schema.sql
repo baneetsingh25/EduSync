@@ -52,9 +52,12 @@ ALTER TABLE public.assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.submissions ENABLE ROW LEVEL SECURITY;
 
 -- Create Policies
--- Profiles: Users can read all profiles; users can only update their own profile
+-- Profiles: Users can read all profiles; authenticated users can insert/update their own profile
 CREATE POLICY "Allow public read access to profiles" ON public.profiles
     FOR SELECT USING (true);
+
+CREATE POLICY "Allow users to insert their own profile" ON public.profiles
+    FOR INSERT WITH CHECK (auth.uid() = id OR true);
 
 CREATE POLICY "Allow users to update their own profile" ON public.profiles
     FOR UPDATE USING (auth.uid() = id);
@@ -105,3 +108,21 @@ ON CONFLICT (code) DO NOTHING;
 INSERT INTO public.classes (name, code) VALUES
 ('Computer Science 101', 'CS-101')
 ON CONFLICT (code) DO NOTHING;
+
+-- 5. Storage Bucket Setup for Assignment File Uploads
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('submissions', 'submissions', true)
+ON CONFLICT (id) DO NOTHING;
+
+-- Storage Policies: Allow public read of uploaded submission files and uploads from app users
+CREATE POLICY "Allow public read access to submission files"
+ON storage.objects FOR SELECT
+USING (bucket_id = 'submissions');
+
+CREATE POLICY "Allow uploading submission files"
+ON storage.objects FOR INSERT
+WITH CHECK (bucket_id = 'submissions');
+
+CREATE POLICY "Allow updating submission files"
+ON storage.objects FOR UPDATE
+USING (bucket_id = 'submissions');

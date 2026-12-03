@@ -6,7 +6,9 @@ import { generateStudyTips, isAIConfigured } from '../services/aiService';
 export default function StudentDashboard() {
   const { currentUser, assignments, submissions, submitAssignment, classes, loading, geminiKey } = useContext(AppContext);
   const [uploadingForAssignId, setUploadingForAssignId] = useState(null);
-  const [simulatedFileName, setSimulatedFileName] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [showToast, setShowToast] = useState(false);
 
   // AI Study Companion States
@@ -64,16 +66,27 @@ export default function StudentDashboard() {
     }
   });
 
-  // Handle Mock Upload submission
-  const handleUploadSubmit = (e) => {
+  // Handle Real File Upload submission
+  const handleUploadSubmit = async (e) => {
     e.preventDefault();
-    if (!simulatedFileName.trim()) return;
+    if (!selectedFile) {
+      setUploadError('Please select a file to upload.');
+      return;
+    }
 
-    submitAssignment(uploadingForAssignId, simulatedFileName);
-    setUploadingForAssignId(null);
-    setSimulatedFileName('');
-    setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000);
+    setUploadError('');
+    setUploadingFile(true);
+    try {
+      await submitAssignment(uploadingForAssignId, selectedFile);
+      setUploadingForAssignId(null);
+      setSelectedFile(null);
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
+    } catch (err) {
+      setUploadError(err?.message || 'File upload failed. Please try again.');
+    } finally {
+      setUploadingFile(false);
+    }
   };
 
   const getPriorityBadge = (dueDateStr) => {
@@ -217,8 +230,20 @@ export default function StudentDashboard() {
                     </span>
                   </div>
                   <p className="text-xs text-outline font-medium">
-                    File: <span className="underline italic">{assign.submission.file_name}</span> &bull; 
-                    Submitted {new Date(assign.submission.submitted_at).toLocaleDateString()}
+                    File:{' '}
+                    {assign.submission.file_url ? (
+                      <a
+                        href={assign.submission.file_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline italic text-rust hover:text-primary"
+                      >
+                        {assign.submission.file_name}
+                      </a>
+                    ) : (
+                      <span className="underline italic">{assign.submission.file_name}</span>
+                    )}
+                    {' '}&bull; Submitted {new Date(assign.submission.submitted_at).toLocaleDateString()}
                   </p>
                   
                   {assign.submission.feedback && (
@@ -235,9 +260,21 @@ export default function StudentDashboard() {
                       {assign.submission.grade !== null ? `${assign.submission.grade}/${assign.max_points}` : 'Pending Grading'}
                     </p>
                   </div>
-                  <div className="p-2 text-outline-variant hover:text-primary transition-colors cursor-pointer">
-                    <span className="material-symbols-outlined">description</span>
-                  </div>
+                  {assign.submission.file_url ? (
+                    <a
+                      href={assign.submission.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open submitted file"
+                      className="p-2 text-rust hover:text-primary transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined">open_in_new</span>
+                    </a>
+                  ) : (
+                    <div className="p-2 text-outline-variant" title="Demo file metadata only">
+                      <span className="material-symbols-outlined">description</span>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -245,42 +282,74 @@ export default function StudentDashboard() {
         )}
       </section>
 
-      {/* Simulated Upload Modal Dialog */}
+      {/* Real File Upload Modal Dialog */}
       {uploadingForAssignId && (
         <div className="fixed inset-0 bg-black/45 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 w-full max-w-md shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-            <h3 className="font-headline text-lg font-bold text-chocolate mb-2">Simulate File Upload</h3>
+            <h3 className="font-headline text-lg font-bold text-chocolate mb-2 flex items-center gap-2">
+              <span className="material-symbols-outlined text-rust">cloud_upload</span>
+              Submit Assignment File
+            </h3>
             <p className="text-xs text-on-surface-variant mb-4">
-              EduSync simulates uploading file documents onto our database structure. Select a filename to submit.
+              Choose a document, code file, or PDF from your device to upload to Supabase Storage.
             </p>
             
-            <form onSubmit={handleUploadSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-chocolate" htmlFor="mockFile">File Name</label>
-                <input 
-                  type="text" 
-                  id="mockFile"
-                  value={simulatedFileName}
-                  onChange={(e) => setSimulatedFileName(e.target.value)}
-                  placeholder="e.g., dbms_lab4_joins_alex.pdf"
-                  required
-                  className="w-full px-3 py-2 bg-white border border-outline/35 rounded-lg text-sm input-focus-ring"
-                />
+            {uploadError && (
+              <div className="mb-3 p-2.5 bg-error-container text-on-error-container rounded-lg text-xs font-semibold">
+                {uploadError}
               </div>
+            )}
+
+            <form onSubmit={handleUploadSubmit} className="space-y-4">
+              <label
+                htmlFor="assignmentFile"
+                className="flex flex-col items-center justify-center border-2 border-dashed border-outline/40 hover:border-rust rounded-xl p-6 bg-white cursor-pointer transition-colors text-center"
+              >
+                <span className="material-symbols-outlined text-3xl text-rust mb-2">upload_file</span>
+                {selectedFile ? (
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-chocolate break-all">{selectedFile.name}</p>
+                    <p className="text-[11px] text-outline">
+                      {(selectedFile.size / 1024).toFixed(1)} KB &bull; Click to change
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-chocolate">Click to select a file</p>
+                    <p className="text-[11px] text-outline">PDF, DOCX, TXT, MD, ZIP, or source code</p>
+                  </div>
+                )}
+                <input 
+                  type="file" 
+                  id="assignmentFile"
+                  accept=".pdf,.doc,.docx,.txt,.md,.zip,.c,.cpp,.py,.js,.jsx,.png,.jpg,.jpeg"
+                  onChange={(e) => {
+                    setSelectedFile(e.target.files?.[0] || null);
+                    setUploadError('');
+                  }}
+                  className="hidden"
+                />
+              </label>
 
               <div className="flex gap-3 justify-end pt-2">
                 <button 
                   type="button" 
-                  onClick={() => setUploadingForAssignId(null)}
+                  disabled={uploadingFile}
+                  onClick={() => {
+                    setUploadingForAssignId(null);
+                    setSelectedFile(null);
+                    setUploadError('');
+                  }}
                   className="px-4 py-2 text-xs font-bold text-on-surface-variant hover:bg-surface-container rounded-lg"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold bg-rust hover:bg-primary text-white rounded-lg shadow-sm"
+                  disabled={uploadingFile || !selectedFile}
+                  className="px-4 py-2 text-xs font-bold bg-rust hover:bg-primary disabled:opacity-50 text-white rounded-lg shadow-sm flex items-center gap-1.5"
                 >
-                  Upload & Submit
+                  {uploadingFile ? 'Uploading...' : 'Upload & Submit'}
                 </button>
               </div>
             </form>
