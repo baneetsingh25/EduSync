@@ -11,8 +11,10 @@ export default function Login() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [role, setRole] = useState('student');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -51,6 +53,10 @@ export default function Login() {
         setErrorMsg('Password must be at least 6 characters.');
         return;
       }
+      if (password !== confirmPassword) {
+        setErrorMsg('Passwords do not match. Please re-enter your password.');
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -60,6 +66,7 @@ export default function Login() {
         if (res?.needsConfirmation) {
           setSuccessMsg(`Account created! Please check ${res.email} to confirm your email, then sign in.`);
           setAuthMode('signin');
+          setConfirmPassword('');
           return;
         }
         navigate(res.user.role === 'teacher' ? '/teacher' : '/student');
@@ -68,7 +75,14 @@ export default function Login() {
         navigate(loggedUser.role === 'teacher' ? '/teacher' : '/student');
       }
     } catch (err) {
-      setErrorMsg(err?.message || 'Authentication failed. Please check your credentials.');
+      const msg = err?.message || '';
+      if (msg.toLowerCase().includes('email not confirmed')) {
+        setErrorMsg('Your email is not confirmed yet. Check your inbox for the verification link, or disable "Confirm email" in Supabase Auth settings.');
+      } else if (msg.toLowerCase().includes('invalid login credentials')) {
+        setErrorMsg('Invalid email or password. If you have not created an account with a password yet, click "Create one now" below.');
+      } else {
+        setErrorMsg(msg || 'Authentication failed. Please check your credentials.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -220,6 +234,43 @@ export default function Login() {
               </div>
             </div>
 
+            {/* Re-enter Password field (Sign Up only) */}
+            {authMode === 'signup' && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-chocolate" htmlFor="confirmPassword">
+                  Re-enter Password
+                </label>
+                <div className="relative">
+                  <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">lock_reset</span>
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    id="confirmPassword"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className={`w-full pl-10 pr-12 py-2.5 bg-white border rounded-lg text-sm text-on-surface placeholder:text-outline-variant/65 input-focus-ring transition-all ${
+                      confirmPassword && password !== confirmPassword
+                        ? 'border-error'
+                        : 'border-outline/35'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-outline hover:text-chocolate transition-colors flex items-center justify-center"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      {showConfirmPassword ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+                {confirmPassword && password !== confirmPassword && (
+                  <p className="text-[11px] font-semibold text-error">Passwords do not match</p>
+                )}
+              </div>
+            )}
+
             {/* Submit button */}
             <button
               type="submit"
@@ -262,7 +313,7 @@ export default function Login() {
                 Don't have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => { setAuthMode('signup'); setErrorMsg(''); setSuccessMsg(''); }}
+                  onClick={() => { setAuthMode('signup'); setErrorMsg(''); setSuccessMsg(''); setConfirmPassword(''); }}
                   className="text-rust font-bold hover:underline cursor-pointer"
                 >
                   Create one now.
@@ -273,7 +324,7 @@ export default function Login() {
                 Already have an account?{' '}
                 <button
                   type="button"
-                  onClick={() => { setAuthMode('signin'); setErrorMsg(''); setSuccessMsg(''); }}
+                  onClick={() => { setAuthMode('signin'); setErrorMsg(''); setSuccessMsg(''); setConfirmPassword(''); }}
                   className="text-rust font-bold hover:underline cursor-pointer"
                 >
                   Sign in here.

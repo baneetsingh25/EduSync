@@ -186,7 +186,7 @@ export default function StudentDashboard() {
                 <div className="flex gap-2 mt-2">
                   <button 
                     onClick={() => setUploadingForAssignId(assign.id)}
-                    className="flex-1 bg-primary-container hover:bg-[#c9751e]/15 text-primary hover:text-rust py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-2 border border-primary/20 transition-all"
+                    className="flex-1 bg-primary-container hover:bg-primary text-[#FAF9F5] py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-2 border border-primary/20 transition-all shadow-sm"
                   >
                     <span className="material-symbols-outlined text-sm">upload_file</span>
                     Submit Work

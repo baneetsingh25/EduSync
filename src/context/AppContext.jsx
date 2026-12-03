@@ -245,102 +245,91 @@ export const AppProvider = ({ children }) => {
 
   // Real Supabase Authentication: Sign Up
   const signUp = async (email, password, fullName, role = 'student') => {
-    setLoading(true);
-    try {
-      if (isSupabase) {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: { full_name: fullName, role }
-          }
-        });
-        if (error) throw error;
-
-        const profileObj = {
-          id: data.user?.id || crypto.randomUUID(),
-          email,
-          role,
-          full_name: fullName
-        };
-
-        if (data.user) {
-          await supabase.from('profiles').upsert(profileObj, { onConflict: 'id' });
+    if (isSupabase) {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName, role }
         }
+      });
+      if (error) throw error;
 
-        if (!data.session) {
-          return { needsConfirmation: true, email };
-        }
+      const profileObj = {
+        id: data.user?.id || crypto.randomUUID(),
+        email,
+        role,
+        full_name: fullName
+      };
 
-        setCurrentUser(profileObj);
-        localStorage.setItem('edusync_user', JSON.stringify(profileObj));
-        return { user: profileObj };
+      if (data.user) {
+        await supabase.from('profiles').upsert(profileObj, { onConflict: 'email' });
       }
 
-      // Local fallback mode registration
-      const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
-      if (localUsers.some(u => u.email === email)) {
-        throw new Error('An account with this email already exists.');
+      if (!data.session) {
+        return { needsConfirmation: true, email };
       }
-      const newUser = { id: `user-${Date.now()}`, email, password, role, full_name: fullName };
-      localStorage.setItem('edusync_local_users', JSON.stringify([...localUsers, newUser]));
-      const publicUser = { id: newUser.id, email, role, full_name: fullName };
-      setCurrentUser(publicUser);
-      localStorage.setItem('edusync_user', JSON.stringify(publicUser));
-      return { user: publicUser };
-    } finally {
-      setLoading(false);
+
+      setCurrentUser(profileObj);
+      localStorage.setItem('edusync_user', JSON.stringify(profileObj));
+      return { user: profileObj };
     }
+
+    // Local fallback mode registration
+    const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
+    if (localUsers.some(u => u.email === email)) {
+      throw new Error('An account with this email already exists.');
+    }
+    const newUser = { id: `user-${Date.now()}`, email, password, role, full_name: fullName };
+    localStorage.setItem('edusync_local_users', JSON.stringify([...localUsers, newUser]));
+    const publicUser = { id: newUser.id, email, role, full_name: fullName };
+    setCurrentUser(publicUser);
+    localStorage.setItem('edusync_user', JSON.stringify(publicUser));
+    return { user: publicUser };
   };
 
   // Real Supabase Authentication: Sign In with Email & Password
   const signIn = async (email, password) => {
-    setLoading(true);
-    try {
-      if (isSupabase) {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+    if (isSupabase) {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
 
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', data.user.id)
-          .single();
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', data.user.id)
+        .maybeSingle();
 
-        const resolvedUser = profile || {
-          id: data.user.id,
-          email: data.user.email,
-          role: data.user.user_metadata?.role || 'student',
-          full_name: data.user.user_metadata?.full_name || data.user.email.split('@')[0]
-        };
+      const resolvedUser = profile || {
+        id: data.user.id,
+        email: data.user.email,
+        role: data.user.user_metadata?.role || 'student',
+        full_name: data.user.user_metadata?.full_name || data.user.email.split('@')[0]
+      };
 
-        if (!profile) {
-          await supabase.from('profiles').upsert(resolvedUser, { onConflict: 'id' });
-        }
-
-        setCurrentUser(resolvedUser);
-        localStorage.setItem('edusync_user', JSON.stringify(resolvedUser));
-        return resolvedUser;
+      if (!profile) {
+        await supabase.from('profiles').upsert(resolvedUser, { onConflict: 'email' });
       }
 
-      // Local fallback mode sign-in
-      const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
-      const matched = localUsers.find(u => u.email === email && u.password === password);
-      if (!matched) {
-        throw new Error('Invalid email or password.');
-      }
-      const publicUser = { id: matched.id, email: matched.email, role: matched.role, full_name: matched.full_name };
-      setCurrentUser(publicUser);
-      localStorage.setItem('edusync_user', JSON.stringify(publicUser));
-      return publicUser;
-    } finally {
-      setLoading(false);
+      setCurrentUser(resolvedUser);
+      localStorage.setItem('edusync_user', JSON.stringify(resolvedUser));
+      return resolvedUser;
     }
+
+    // Local fallback mode sign-in
+    const localUsers = JSON.parse(localStorage.getItem('edusync_local_users') || '[]');
+    const matched = localUsers.find(u => u.email === email && u.password === password);
+    if (!matched) {
+      throw new Error('Invalid email or password.');
+    }
+    const publicUser = { id: matched.id, email: matched.email, role: matched.role, full_name: matched.full_name };
+    setCurrentUser(publicUser);
+    localStorage.setItem('edusync_user', JSON.stringify(publicUser));
+    return publicUser;
   };
 
   // Demo Quick Login (for sandbox/recruiter testing without creating an account)
   const demoLogin = async (email, requestedRole = 'student') => {
-    setLoading(true);
     let user = null;
     
     // Hardcoded logic for mock user logins
@@ -408,7 +397,6 @@ export const AppProvider = ({ children }) => {
 
     setCurrentUser(user);
     localStorage.setItem('edusync_user', JSON.stringify(user));
-    setLoading(false);
     return user;
   };
 
