@@ -62,4 +62,3 @@ Start the local server:
 ```bash
 npm run dev
 ```
-The application will be running locally at `http://localhost:5173/` (or matching Vite port).
