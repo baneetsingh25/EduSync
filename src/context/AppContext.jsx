@@ -250,6 +250,7 @@ export const AppProvider = ({ children }) => {
         email,
         password,
         options: {
+          emailRedirectTo: `${window.location.origin}/login`,
           data: { full_name: fullName, role }
         }
       });
@@ -326,6 +327,19 @@ export const AppProvider = ({ children }) => {
     setCurrentUser(publicUser);
     localStorage.setItem('edusync_user', JSON.stringify(publicUser));
     return publicUser;
+  };
+
+  // Resend Email Verification Link
+  const resendVerificationEmail = async (email) => {
+    if (!isSupabase) return;
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: {
+        emailRedirectTo: `${window.location.origin}/login`
+      }
+    });
+    if (error) throw error;
   };
 
   // Demo Quick Login (for sandbox/recruiter testing without creating an account)
@@ -587,6 +601,7 @@ export const AppProvider = ({ children }) => {
       isSupabase,
       signIn,
       signUp,
+      resendVerificationEmail,
       demoLogin,
       login: demoLogin,
       logout,

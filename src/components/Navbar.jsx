@@ -33,12 +33,18 @@ export default function Navbar({ activeClassId, setActiveClassId }) {
         
         {/* Left Brand Anchor */}
         <div className="flex items-center gap-4">
-          <span 
-            className="font-headline-md text-headline-md font-bold text-primary cursor-pointer select-none"
+          <button 
+            type="button"
+            className="shrink-0 cursor-pointer select-none"
             onClick={() => navigate('/')}
+            aria-label="EduSync home"
           >
-            Edu-Sync
-          </span>
+            <img
+              src="/edusync-logo.png"
+              alt="EduSync - Track, Assign, Achieve"
+              className="h-12 w-auto max-w-[190px] object-contain"
+            />
+          </button>
 
           {/* Database Connectivity Badge */}
           <span className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
